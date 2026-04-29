@@ -13,7 +13,9 @@ import { Progress } from '@/components/ui/progress'
 import { toast } from 'sonner'
 import { Hash, Clock, Users, Search, BadgeCheck } from 'lucide-react'
 import { getUserRole } from '@/lib/auth-client'
+import { getOrgId } from '@/lib/auth-client'
 import { useRouter } from 'next/navigation'
+import { api } from '@/lib/api-client'
 
 type TokenStatus = 'waiting' | 'serving' | 'completed'
 
@@ -24,14 +26,6 @@ type TokenInfo = {
   estimated: string
   status: TokenStatus
 }
-
-// Demo store (replace with backend later)
-const demoTokens: TokenInfo[] = [
-  { number: 'A1001', queue: 'General Service', position: 0, estimated: 'Now', status: 'serving' },
-  { number: 'A1002', queue: 'General Service', position: 3, estimated: '8 mins', status: 'waiting' },
-  { number: 'P2001', queue: 'Priority Service', position: 1, estimated: '3 mins', status: 'waiting' },
-  { number: 'E3001', queue: 'Emergency', position: 0, estimated: 'In Progress', status: 'serving' },
-]
 
 function statusBadge(status: TokenStatus) {
   switch (status) {
@@ -51,17 +45,41 @@ export default function UserTokenPage() {
 
   const [tokenNumber, setTokenNumber] = useState(tokenFromUrl)
   const [servedCount, setServedCount] = useState(0)
+  const [token, setToken] = useState<TokenInfo | null>(null)
 
   useEffect(() => {
     const role = getUserRole()
     if (role !== 'customer') router.replace('/login')
   }, [router])
 
-  const token = useMemo(() => {
-    const t = tokenNumber.trim().toUpperCase()
-    if (!t) return null
-    return demoTokens.find((x) => x.number.toUpperCase() === t) ?? null
-  }, [tokenNumber])
+  useEffect(() => {
+    const loadToken = async () => {
+      const tokenId = window.localStorage.getItem('sq.lastTokenId')
+      const orgId = getOrgId()
+      if (!tokenId || !orgId) return
+      try {
+        const details = await api.tokenDetails(orgId, tokenId)
+        const position = await api.tokenPosition(orgId, tokenId)
+        const wait = await api.tokenWaitTime(orgId, tokenId)
+        setToken({
+          number: details.tokenNumber,
+          queue: details.queueType === 'PRIORITY' ? 'Priority Service' : 'General Service',
+          position: position.position ?? 0,
+          estimated: `${wait.estimatedWaitMinutes ?? details.estimatedWait} mins`,
+          status:
+            details.status === 'SERVING'
+              ? 'serving'
+              : details.status === 'COMPLETED'
+                ? 'completed'
+                : 'waiting',
+        })
+        setTokenNumber(details.tokenNumber)
+      } catch {
+        setToken(null)
+      }
+    }
+    loadToken()
+  }, [])
 
   useEffect(() => {
     if (!token || token.status !== 'waiting') {
@@ -131,7 +149,7 @@ export default function UserTokenPage() {
                     className="border-border"
                     onClick={() => {
                       if (!tokenNumber.trim()) return
-                      if (!token) toast.error('Token not found', { description: 'Check the token number and try again.' })
+                      if (!token) toast.error('Token not found', { description: 'Generate token from dashboard first.' })
                       else toast.message(`Tracking ${token.number}`)
                     }}
                   >

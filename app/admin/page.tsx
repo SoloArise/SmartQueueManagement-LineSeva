@@ -37,13 +37,15 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { toast } from 'sonner'
 import { Trash2, Phone, Clock, Users, Check, Search, Filter, UserRound, Download, Megaphone } from 'lucide-react'
 import { getUserRole } from '@/lib/auth-client'
+import { getOrgId } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { ProfileMenu } from '@/components/profile-menu'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Bar, BarChart, CartesianGrid, XAxis } from 'recharts'
+import { api } from '@/lib/api-client'
 
 interface Token {
-  id: number
+  id: string
   number: string
   name: string
   queue: string
@@ -57,30 +59,46 @@ const queues = [
   { id: 3, name: 'Emergency', color: 'from-red-500 to-rose-600' },
 ] as const
 
-const mockTokens: Token[] = [
-  { id: 1, number: 'A1001', name: 'John Smith', queue: 'General', status: 'serving', time: '2 mins' },
-  { id: 2, number: 'A1002', name: 'Sarah Johnson', queue: 'General', status: 'waiting', time: '8 mins' },
-  { id: 3, number: 'P2001', name: 'Mike Chen', queue: 'Priority', status: 'waiting', time: '3 mins' },
-  { id: 4, number: 'E3001', name: 'Emergency Case', queue: 'Emergency', status: 'serving', time: 'In Progress' },
-  { id: 5, number: 'A1003', name: 'Emma Davis', queue: 'General', status: 'waiting', time: '15 mins' },
-  { id: 6, number: 'P2002', name: 'Alex Brown', queue: 'Priority', status: 'waiting', time: '8 mins' },
-]
-
 export default function AdminDashboard() {
   const router = useRouter()
-  const [tokens, setTokens] = useState(mockTokens)
+  const [tokens, setTokens] = useState<Token[]>([])
   const [currentServing, setCurrentServing] = useState<string>('E3001')
   const [query, setQuery] = useState('')
   const [statusTab, setStatusTab] = useState<'all' | Token['status']>('all')
   const [queueFilter, setQueueFilter] = useState<'all' | (typeof queues)[number]['name']>('all')
-  const [selectedTokenId, setSelectedTokenId] = useState<number | null>(null)
+  const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null)
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
-  const [deleteTokenId, setDeleteTokenId] = useState<number | null>(null)
+  const [deleteTokenId, setDeleteTokenId] = useState<string | null>(null)
+  const [orgId, setOrgId] = useState<string | null>(null)
 
   useEffect(() => {
     const role = getUserRole()
     if (role !== 'admin') router.replace('/login')
+    const savedOrgId = getOrgId()
+    setOrgId(savedOrgId)
   }, [router])
+
+  useEffect(() => {
+    if (!orgId) return
+    const loadTokens = async () => {
+      try {
+        const result = await api.tokens(orgId)
+        setTokens(
+          result.map((item) => ({
+            id: item.id,
+            number: item.tokenNumber,
+            name: item.customerName,
+            queue: item.queueType === 'PRIORITY' ? 'Priority' : 'General',
+            status: item.status === 'SERVING' ? 'serving' : item.status === 'COMPLETED' ? 'completed' : 'waiting',
+            time: `${item.estimatedWait} mins`,
+          })),
+        )
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Failed to load tokens')
+      }
+    }
+    loadTokens()
+  }, [orgId])
 
   const getStatusColor = (status: Token['status']) => {
     switch (status) {
@@ -95,22 +113,26 @@ export default function AdminDashboard() {
     }
   }
 
-  const handleCallNext = (queueId: number) => {
-    const queueTokens = tokens.filter((t) => t.queue === queues.find((q) => q.id === queueId)?.name)
-    const nextToken = queueTokens.find((t) => t.status === 'waiting')
-    if (nextToken) {
-      setTokens(tokens.map((t) => (t.id === nextToken.id ? { ...t, status: 'serving' } : t)))
-      setCurrentServing(nextToken.number)
+  const handleCallNext = async (_queueId: number) => {
+    if (!orgId) return
+    const served = await api.serveNext(orgId)
+    if ('message' in served) {
+      toast.message(served.message)
+      return
     }
+    setTokens((prev) => prev.map((t) => (t.id === served.id ? { ...t, status: 'serving', time: 'In Progress' } : t)))
+    setCurrentServing(served.tokenNumber)
   }
 
-  const handleCompleteToken = (tokenId: number) => {
+  const handleCompleteToken = async (tokenId: string) => {
+    if (!orgId) return
+    await api.completeToken(orgId, tokenId)
     setTokens(tokens.map((t) => (t.id === tokenId ? { ...t, status: 'completed' } : t)))
     const token = tokens.find((t) => t.id === tokenId)
     if (token) toast.success(`Completed ${token.number}`)
   }
 
-  const handleRemoveToken = (tokenId: number) => {
+  const handleRemoveToken = (tokenId: string) => {
     setTokens(tokens.filter((t) => t.id !== tokenId))
     const token = tokens.find((t) => t.id === tokenId)
     if (token) toast.message(`Removed ${token.number}`)

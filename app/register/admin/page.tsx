@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { BarChart3, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { setUserEmail } from '@/lib/auth-client'
+import { setAuthToken, setUserEmail, setUserId } from '@/lib/auth-client'
 import {
   Select,
   SelectContent,
@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { api } from '@/lib/api-client'
 
 export default function AdminRegisterPage() {
   const router = useRouter()
@@ -40,23 +41,46 @@ export default function AdminRegisterPage() {
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (formData.password !== formData.confirmPassword) {
+      toast.error('Passwords do not match')
+      return
+    }
     const finalIndustry =
       formData.industry === 'other'
         ? formData.industryOther.trim() || 'Other'
         : formData.industry
-
-    console.log('Admin registration:', { ...formData, industry: finalIndustry })
-    setUserEmail(formData.email.trim().toLowerCase())
-
-    toast.success('Admin account created', {
-      description: 'Organization details saved. Please sign in to continue.',
-    })
-
-    setTimeout(() => {
-      router.push('/login')
-    }, 700)
+    setLoading(true)
+    try {
+      const org = await api.createOrganization({
+        name: formData.organization,
+        type: finalIndustry || 'general',
+        avgServiceMinutes: 5,
+      })
+      const response = await api.register({
+        name: formData.name,
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
+        role: 'ADMIN',
+        orgId: org.id,
+      })
+      setUserEmail(response.user.email)
+      setUserId(response.user.id)
+      setAuthToken(response.token)
+      toast.success('Admin account created', {
+        description: 'Organization details saved. Please sign in to continue.',
+      })
+      setTimeout(() => {
+        router.push('/login')
+      }, 700)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Registration failed')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -224,8 +248,9 @@ export default function AdminRegisterPage() {
               type="submit"
               className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
               size="lg"
+              disabled={loading}
             >
-              Create Admin Account
+              {loading ? 'Creating admin account...' : 'Create Admin Account'}
             </Button>
           </form>
 

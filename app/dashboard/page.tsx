@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { CustomerSidebar } from '@/components/customer-sidebar'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -13,7 +13,8 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { ProfileMenu } from '@/components/profile-menu'
 import { toast } from 'sonner'
 import { AlertCircle, Clock, Users, Phone, BadgeCheck } from 'lucide-react'
-import { getUserRole } from '@/lib/auth-client'
+import { getOrgId, getUserRole, setOrgId } from '@/lib/auth-client'
+import { api } from '@/lib/api-client'
 
 const queueCards = [
   { id: 1, name: 'General Service', icon: '🪟', color: 'from-blue-500 to-indigo-600' },
@@ -24,6 +25,7 @@ const queueCards = [
 
 export default function UserDashboard() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [selectedQueue, setSelectedQueue] = useState<number | null>(null)
   const [tokenForm, setTokenForm] = useState({
     name: '',
@@ -38,10 +40,19 @@ export default function UserDashboard() {
     estimated: string
   } | null>(null)
   const [servedCount, setServedCount] = useState(0)
+  const [orgId, setCurrentOrgId] = useState<string | null>(null)
+  const [queueStats, setQueueStats] = useState<Record<string, { ahead: number; eta: number }>>({})
 
   useEffect(() => {
     const role = getUserRole()
     if (role !== 'customer') router.replace('/login')
+    const queryOrg = searchParams.get('org')
+    const storedOrg = getOrgId()
+    const chosenOrg = queryOrg || storedOrg
+    if (chosenOrg) {
+      setOrgId(chosenOrg)
+      setCurrentOrgId(chosenOrg)
+    }
   }, [router])
 
   useEffect(() => {
@@ -67,19 +78,48 @@ export default function UserDashboard() {
     setTokenForm((prev) => ({ ...prev, [name]: value }))
   }
 
-  const handleGenerateToken = (e: React.FormEvent) => {
+  const handleGenerateToken = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (selectedQueue && tokenForm.name && tokenForm.phone && tokenForm.issue) {
-      const queue = queueCards.find((q) => q.id === selectedQueue)
-      setGeneratedToken({
-        number: `A${String(Math.floor(Math.random() * 9999) + 1000)}`,
-        queue: queue?.name || 'General',
-        position: Math.floor(Math.random() * 5) + 1,
-        estimated: `${Math.floor(Math.random() * 20) + 5} mins`,
-      })
-      toast.success('Token generated', { description: 'We’ll keep updating your status here.' })
+    if (selectedQueue && tokenForm.name && tokenForm.phone && tokenForm.issue && orgId) {
+      const queueType = tokenForm.emergency || selectedQueue === 2 || selectedQueue === 3 ? 'PRIORITY' : 'NORMAL'
+      try {
+        const token = await api.joinQueue(orgId, {
+          customerName: tokenForm.name,
+          issue: tokenForm.issue,
+          queueType,
+          priorityScore: tokenForm.emergency || selectedQueue === 3 ? 90 : selectedQueue === 2 ? 60 : 0,
+        })
+        setGeneratedToken({
+          number: token.tokenNumber,
+          queue: queueType === 'PRIORITY' ? 'Priority Service' : 'General Service',
+          position: 1,
+          estimated: `${token.estimatedWait} mins`,
+        })
+        window.localStorage.setItem('sq.lastTokenId', token.id)
+        toast.success('Token generated', { description: 'Your token is now in the live queue.' })
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Failed to generate token')
+      }
     }
   }
+
+  useEffect(() => {
+    if (!orgId) return
+    const loadQueueStats = async () => {
+      try {
+        const status = await api.queueStatus(orgId)
+        setQueueStats({
+          General: { ahead: status.normalCount, eta: status.totalEstimatedWaitMinutes },
+          Priority: { ahead: status.priorityCount, eta: status.priorityCount * 5 },
+          Emergency: { ahead: status.priorityCount, eta: status.priorityCount * 5 },
+          Consultation: { ahead: status.normalCount, eta: status.totalEstimatedWaitMinutes },
+        })
+      } catch {
+        // keep fallback UI values
+      }
+    }
+    loadQueueStats()
+  }, [orgId, generatedToken])
 
   return (
     <div className="flex h-screen bg-background">
@@ -314,11 +354,11 @@ export default function UserDashboard() {
                     <div className="space-y-2">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Users className="h-4 w-4" />
-                        <span className="text-sm">People Ahead: {Math.floor(Math.random() * 10) + 1}</span>
+                        <span className="text-sm">People Ahead: {queueStats[queue.name.split(' ')[0]]?.ahead ?? 0}</span>
                       </div>
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Clock className="h-4 w-4" />
-                        <span className="text-sm">Est: {Math.floor(Math.random() * 30) + 5} mins</span>
+                        <span className="text-sm">Est: {queueStats[queue.name.split(' ')[0]]?.eta ?? 0} mins</span>
                       </div>
                       <div className="w-full bg-muted rounded-full h-2">
                         <div

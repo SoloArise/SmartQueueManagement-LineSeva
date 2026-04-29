@@ -1,0 +1,82 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum QueueType {
+  NORMAL
+  PRIORITY
+}
+
+enum TokenStatus {
+  WAITING
+  SERVING
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           String        @id @default(cuid())
+  name         String
+  email        String        @unique
+  passwordHash String
+  role         Role
+  orgId        String?
+  org          Organization? @relation(fields: [orgId], references: [id])
+  tokens       Token[]
+  createdAt    DateTime      @default(now())
+}
+
+model Organization {
+  id                String    @id @default(cuid())
+  name              String
+  type              String
+  avgServiceMinutes Int       @default(5)
+  createdAt         DateTime  @default(now())
+  users             User[]
+  tokens            Token[]
+  history           QueueHistory[]
+}
+
+model Token {
+  id             String      @id @default(cuid())
+  tokenNumber    String
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id])
+  userId         String?
+  user           User?       @relation(fields: [userId], references: [id])
+  queueType      QueueType
+  priorityScore  Int         @default(0)
+  status         TokenStatus @default(WAITING)
+  customerName   String
+  issue          String
+  estimatedWait  Int         @default(0)
+  createdAt      DateTime    @default(now())
+  servedAt       DateTime?
+  completedAt    DateTime?
+
+  @@index([orgId, status, queueType, createdAt])
+  @@unique([orgId, tokenNumber])
+}
+
+model QueueHistory {
+  id        String   @id @default(cuid())
+  orgId      String
+  org       Organization @relation(fields: [orgId], references: [id])
+  tokenId    String
+  tokenNumber String
+  action     String
+  note       String?
+  createdAt  DateTime @default(now())
+
+  @@index([orgId, createdAt])
+}

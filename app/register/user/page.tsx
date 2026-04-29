@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { BarChart3, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { setUserEmail } from '@/lib/auth-client'
+import { setAuthToken, setUserEmail, setUserId } from '@/lib/auth-client'
 import {
   Select,
   SelectContent,
@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { api } from '@/lib/api-client'
 
 export default function UserRegisterPage() {
   const router = useRouter()
@@ -39,19 +40,37 @@ export default function UserRegisterPage() {
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    console.log('User registration:', formData)
-    setUserEmail(formData.email.trim().toLowerCase())
+    if (formData.password !== formData.confirmPassword) {
+      toast.error('Passwords do not match')
+      return
+    }
+    setLoading(true)
+    try {
+      const response = await api.register({
+        name: formData.name,
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
+        role: 'USER',
+      })
+      setUserEmail(response.user.email)
+      setUserId(response.user.id)
+      setAuthToken(response.token)
 
-    toast.success('Account created', {
-      description: 'Your customer account has been created. Please sign in to continue.',
-    })
-
-    // Demo flow: send user to login after showing toast
-    setTimeout(() => {
-      router.push('/login')
-    }, 700)
+      toast.success('Account created', {
+        description: 'Your customer account has been created. Please sign in to continue.',
+      })
+      setTimeout(() => {
+        router.push('/login')
+      }, 700)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Registration failed')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -201,8 +220,9 @@ export default function UserRegisterPage() {
               type="submit"
               className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
               size="lg"
+              disabled={loading}
             >
-              Create Account
+              {loading ? 'Creating account...' : 'Create Account'}
             </Button>
           </form>
 

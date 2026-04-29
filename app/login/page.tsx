@@ -10,7 +10,9 @@ import { Label } from '@/components/ui/label'
 import { BarChart3, Eye, EyeOff } from 'lucide-react'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getUserRole, setUserEmail, setUserRole, type UserRole } from '@/lib/auth-client'
+import { setAuthToken, setOrgId, setUserId } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { api } from '@/lib/api-client'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -18,6 +20,7 @@ export default function LoginPage() {
   const [formData, setFormData] = useState({ email: '', password: '' })
   const [role, setRole] = useState<UserRole>('customer')
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     const existing = getUserRole()
@@ -30,31 +33,29 @@ export default function LoginPage() {
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    // Demo auth: accept any credentials and route by selected role
     setError(null)
-
-    const email = formData.email.trim().toLowerCase()
-    const password = formData.password
-
-    // Prevent signing into Customer with Admin demo credentials
-    if (role === 'customer' && email === 'admin@smartqueue.com' && password === 'admin123') {
-      setError('These are admin credentials. Please switch to the Admin tab to sign in.')
-      return
-    }
-
-    if (role === 'admin') {
-      // Demo admin credentials (replace with real auth later)
-      if (email !== 'admin@smartqueue.com' || password !== 'admin123') {
-        setError('Invalid admin email or password.')
+    setLoading(true)
+    try {
+      const email = formData.email.trim().toLowerCase()
+      const response = await api.login({ email, password: formData.password })
+      const mappedRole: UserRole = response.user.role === 'ADMIN' ? 'admin' : 'customer'
+      if (mappedRole !== role) {
+        setError(`This account is ${mappedRole}. Please switch tab.`)
         return
       }
+      setUserRole(mappedRole)
+      setUserEmail(response.user.email)
+      setAuthToken(response.token)
+      setUserId(response.user.id)
+      if (response.user.orgId) setOrgId(response.user.orgId)
+      router.push(mappedRole === 'admin' ? '/admin' : '/dashboard')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed')
+    } finally {
+      setLoading(false)
     }
-
-    setUserRole(role)
-    setUserEmail(email)
-    router.push(role === 'admin' ? '/admin' : '/dashboard')
   }
 
   return (
@@ -167,8 +168,9 @@ export default function LoginPage() {
               type="submit"
               className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
               size="lg"
+              disabled={loading}
             >
-              Continue to {role === 'admin' ? 'Admin Dashboard' : 'Customer Dashboard'}
+              {loading ? 'Signing in...' : `Continue to ${role === 'admin' ? 'Admin Dashboard' : 'Customer Dashboard'}`}
             </Button>
 
             {role === 'admin' && (
