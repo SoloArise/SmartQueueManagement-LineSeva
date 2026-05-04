@@ -7,4 +7,6 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET || "dev-secret",
   databaseUrl: process.env.DATABASE_URL || "",
   storageMode: process.env.STORAGE_MODE || "memory",
+  mongodbUri: process.env.MONGODB_URI || "",
+  mongodbDb: process.env.MONGODB_DB || "lineSeva",
 };

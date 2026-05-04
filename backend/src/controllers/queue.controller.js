@@ -4,6 +4,7 @@ import {
   dequeueNext,
   enqueueToken,
   getHistory,
+  getQueueAnalytics,
   getQueueStatus,
   getTokenDetails,
   getTokenPosition,
@@ -14,7 +15,8 @@ import {
 const joinSchema = z.object({
   customerName: z.string().min(2),
   issue: z.string().min(2),
-  queueType: z.enum(["NORMAL", "PRIORITY"]),
+  queueType: z.enum(["NORMAL", "PRIORITY"]).optional(),
+  priority: z.enum(["normal", "urgent"]).default("normal"),
   priorityScore: z.number().int().min(0).max(100).default(0),
 });
 
@@ -61,6 +63,15 @@ export async function queueStatus(req, res, next) {
   try {
     const status = await getQueueStatus({ orgId: req.params.orgId, user: req.user });
     res.json(status);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function queueAnalytics(req, res, next) {
+  try {
+    const analytics = await getQueueAnalytics({ orgId: req.params.orgId, user: req.user });
+    res.json(analytics);
   } catch (error) {
     next(error);
   }

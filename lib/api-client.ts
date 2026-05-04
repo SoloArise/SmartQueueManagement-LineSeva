@@ -21,6 +21,7 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}): Promis
     method: options.method || 'GET',
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
+    cache: 'no-store',
   })
 
   const data = await response.json().catch(() => ({}))
@@ -50,7 +51,9 @@ export const api = {
     }>('/api/auth/login', { method: 'POST', body: payload })
   },
   getOrganizations() {
-    return apiRequest<Array<{ id: string; name: string; type: string; avgServiceMinutes: number }>>('/api/orgs', {
+    return apiRequest<
+      Array<{ id: string; name: string; type: string; avgServiceMinutes: number; createdAt?: string }>
+    >('/api/orgs', {
       auth: true,
     })
   },
@@ -61,12 +64,22 @@ export const api = {
       auth: true,
     })
   },
-  joinQueue(orgId: string, payload: { customerName: string; issue: string; queueType: 'NORMAL' | 'PRIORITY'; priorityScore?: number }) {
+  joinQueue(
+    orgId: string,
+    payload: {
+      customerName: string
+      issue: string
+      queueType?: 'NORMAL' | 'PRIORITY'
+      priority?: 'normal' | 'urgent'
+      priorityScore?: number
+    },
+  ) {
     return apiRequest<{
       id: string
       tokenNumber: string
       status: string
       estimatedWait: number
+      priority?: 'normal' | 'urgent'
     }>(`/api/orgs/${orgId}/queue/join`, { method: 'POST', body: payload, auth: true })
   },
   serveNext(orgId: string) {
@@ -79,8 +92,23 @@ export const api = {
     return apiRequest<{
       normalCount: number
       priorityCount: number
+      avgServiceMinutes: number
+      totalServiceTime: number
+      totalCompletedTokens: number
       totalEstimatedWaitMinutes: number
+      /** ETA if joining the normal (FIFO) lane now — uses same simulation as the live priority heap + fair interleaving. */
+      etaJoinNormalMinutes: number
+      /** ETA if joining priority lane with a typical priority score (see backend). */
+      etaJoinPriorityMinutes: number
     }>(`/api/orgs/${orgId}/queue/status`, { auth: true })
+  },
+  queueAnalytics(orgId: string) {
+    return apiRequest<{
+      totalTokensServed: number
+      averageServiceTimeMinutes: number
+      averageWaitingTimeMinutes: number
+      currentQueueLength: number
+    }>(`/api/orgs/${orgId}/queue/analytics`, { auth: true })
   },
   tokenDetails(orgId: string, tokenId: string) {
     return apiRequest<{
@@ -88,6 +116,7 @@ export const api = {
       tokenNumber: string
       customerName: string
       queueType: 'NORMAL' | 'PRIORITY'
+      priority?: 'normal' | 'urgent'
       status: 'WAITING' | 'SERVING' | 'COMPLETED'
       estimatedWait: number
     }>(`/api/orgs/${orgId}/tokens/${tokenId}`, { auth: true })
@@ -96,7 +125,13 @@ export const api = {
     return apiRequest<{ position: number }>(`/api/orgs/${orgId}/tokens/${tokenId}/position`, { auth: true })
   },
   tokenWaitTime(orgId: string, tokenId: string) {
-    return apiRequest<{ estimatedWaitMinutes: number }>(`/api/orgs/${orgId}/tokens/${tokenId}/wait-time`, {
+    return apiRequest<{
+      estimatedWaitMinutes: number
+      avgServiceMinutes: number
+      totalServiceTime: number
+      totalCompletedTokens: number
+      status?: 'WAITING' | 'SERVING' | 'COMPLETED'
+    }>(`/api/orgs/${orgId}/tokens/${tokenId}/wait-time`, {
       auth: true,
     })
   },
@@ -118,6 +153,7 @@ export const api = {
         tokenNumber: string
         customerName: string
         queueType: 'NORMAL' | 'PRIORITY'
+        priority?: 'normal' | 'urgent'
         status: 'WAITING' | 'SERVING' | 'COMPLETED'
         estimatedWait: number
       }>

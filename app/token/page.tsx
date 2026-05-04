@@ -46,6 +46,7 @@ export default function UserTokenPage() {
   const [tokenNumber, setTokenNumber] = useState(tokenFromUrl)
   const [servedCount, setServedCount] = useState(0)
   const [token, setToken] = useState<TokenInfo | null>(null)
+  const [tokenId, setTokenId] = useState<string | null>(null)
 
   useEffect(() => {
     const role = getUserRole()
@@ -53,19 +54,27 @@ export default function UserTokenPage() {
   }, [router])
 
   useEffect(() => {
+    const savedTokenId = window.localStorage.getItem('sq.lastTokenId')
+    if (savedTokenId) setTokenId(savedTokenId)
+  }, [])
+
+  useEffect(() => {
+    if (!tokenId) return
+    const orgId = getOrgId()
+    if (!orgId) return
+
     const loadToken = async () => {
-      const tokenId = window.localStorage.getItem('sq.lastTokenId')
-      const orgId = getOrgId()
-      if (!tokenId || !orgId) return
       try {
-        const details = await api.tokenDetails(orgId, tokenId)
-        const position = await api.tokenPosition(orgId, tokenId)
-        const wait = await api.tokenWaitTime(orgId, tokenId)
+        const [details, position, wait] = await Promise.all([
+          api.tokenDetails(orgId, tokenId),
+          api.tokenPosition(orgId, tokenId),
+          api.tokenWaitTime(orgId, tokenId),
+        ])
         setToken({
           number: details.tokenNumber,
           queue: details.queueType === 'PRIORITY' ? 'Priority Service' : 'General Service',
           position: position.position ?? 0,
-          estimated: `${wait.estimatedWaitMinutes ?? details.estimatedWait} mins`,
+          estimated: `${Math.round(wait.estimatedWaitMinutes ?? details.estimatedWait)} mins`,
           status:
             details.status === 'SERVING'
               ? 'serving'
@@ -78,8 +87,11 @@ export default function UserTokenPage() {
         setToken(null)
       }
     }
+
     loadToken()
-  }, [])
+    const poller = setInterval(loadToken, 5000)
+    return () => clearInterval(poller)
+  }, [tokenId])
 
   useEffect(() => {
     if (!token || token.status !== 'waiting') {
@@ -189,7 +201,7 @@ export default function UserTokenPage() {
                   <div className="rounded-lg border border-border bg-background/50 p-4">
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <Clock className="h-4 w-4" />
-                      <span className="text-sm">Estimated</span>
+                      <span className="text-sm">Estimated Wait Time</span>
                     </div>
                     <p className="mt-2 text-xl font-semibold text-foreground">{token.estimated}</p>
                   </div>
@@ -206,6 +218,9 @@ export default function UserTokenPage() {
                 </div>
 
                 <div className="mt-6">
+                  <p className="mb-3 text-sm font-medium text-foreground">
+                    Estimated Wait Time: {token.estimated.replace(' mins', '')} minutes
+                  </p>
                   <div className="mb-2 flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">Progress</span>
                     <span className="text-foreground font-medium">{Math.round(progressValue)}%</span>

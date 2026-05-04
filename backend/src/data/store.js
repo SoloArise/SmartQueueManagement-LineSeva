@@ -31,12 +31,27 @@ class PriorityMaxHeap {
     return [...this.items];
   }
 
+  orderedValues() {
+    return [...this.items].sort((a, b) => {
+      if (b.priorityScore !== a.priorityScore) {
+        return b.priorityScore - a.priorityScore;
+      }
+      return a.sequence - b.sequence;
+    });
+  }
+
   #heapifyUp(index) {
     let current = index;
 
     while (current > 0) {
       const parent = Math.floor((current - 1) / 2);
-      if (this.items[parent].priorityScore >= this.items[current].priorityScore) {
+      const parentItem = this.items[parent];
+      const currentItem = this.items[current];
+      const hasHigherPriority =
+        parentItem.priorityScore > currentItem.priorityScore ||
+        (parentItem.priorityScore === currentItem.priorityScore &&
+          parentItem.sequence < currentItem.sequence);
+      if (hasHigherPriority) {
         break;
       }
 
@@ -54,10 +69,20 @@ class PriorityMaxHeap {
       const right = 2 * current + 2;
       let largest = current;
 
-      if (left < length && this.items[left].priorityScore > this.items[largest].priorityScore) {
+      if (
+        left < length &&
+        (this.items[left].priorityScore > this.items[largest].priorityScore ||
+          (this.items[left].priorityScore === this.items[largest].priorityScore &&
+            this.items[left].sequence < this.items[largest].sequence))
+      ) {
         largest = left;
       }
-      if (right < length && this.items[right].priorityScore > this.items[largest].priorityScore) {
+      if (
+        right < length &&
+        (this.items[right].priorityScore > this.items[largest].priorityScore ||
+          (this.items[right].priorityScore === this.items[largest].priorityScore &&
+            this.items[right].sequence < this.items[largest].sequence))
+      ) {
         largest = right;
       }
       if (largest === current) {
@@ -111,6 +136,7 @@ export const runtimeStore = {
   organizations: new Map(),
   tokens: new Map(),
   history: [],
+  queueSequence: 0,
 };
 
 export function getOrCreateOrgQueue(orgId) {
@@ -118,6 +144,7 @@ export function getOrCreateOrgQueue(orgId) {
     runtimeStore.orgQueues.set(orgId, {
       normalQueue: new NormalQueue(),
       priorityQueue: new PriorityMaxHeap(),
+      urgentServedStreak: 0,
     });
   }
 

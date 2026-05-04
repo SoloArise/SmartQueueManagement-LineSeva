@@ -1,55 +1,23 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { BarChart3, MapPin, Users, Zap } from 'lucide-react'
+import { BarChart3, Clock, Building2, Zap } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api-client'
+import { clearSession, getAuthToken } from '@/lib/auth-client'
 
 interface Organization {
-  id: number
+  id: string
   name: string
-  type: 'bank' | 'hospital' | 'retail' | 'government'
-  status: 'active' | 'busy'
-  queues: number
-  users: number
+  type: string
+  avgServiceMinutes: number
+  createdAt?: string
 }
-
-const organizations: Organization[] = [
-  {
-    id: 1,
-    name: 'Downtown Bank Branch',
-    type: 'bank',
-    status: 'active',
-    queues: 3,
-    users: 45,
-  },
-  {
-    id: 2,
-    name: 'City Hospital',
-    type: 'hospital',
-    status: 'busy',
-    queues: 5,
-    users: 128,
-  },
-  {
-    id: 3,
-    name: 'Shopping Mall Service Center',
-    type: 'retail',
-    status: 'active',
-    queues: 2,
-    users: 32,
-  },
-  {
-    id: 4,
-    name: 'Government Services Office',
-    type: 'government',
-    status: 'active',
-    queues: 4,
-    users: 67,
-  },
-]
 
 const typeIcons: Record<string, string> = {
   bank: '🏦',
@@ -65,8 +33,54 @@ const typeLabels: Record<string, string> = {
   government: 'Government',
 }
 
+function typeIcon(type: string) {
+  return typeIcons[type.toLowerCase()] ?? '🏢'
+}
+
+function typeLabel(type: string) {
+  const key = type.toLowerCase()
+  if (typeLabels[key]) return typeLabels[key]
+  return type.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function sinceLabel(createdAt?: string) {
+  if (!createdAt) return '—'
+  const y = new Date(createdAt).getFullYear()
+  if (Number.isNaN(y)) return '—'
+  return `Since ${y}`
+}
+
 export default function OrganizationsPage() {
-  const [selectedOrg, setSelectedOrg] = useState<number | null>(null)
+  const router = useRouter()
+  const [organizations, setOrganizations] = useState<Organization[]>([])
+  const [loading, setLoading] = useState(true)
+  const [selectedOrg, setSelectedOrg] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!getAuthToken()) {
+      router.replace('/login')
+      return
+    }
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        const list = await api.getOrganizations()
+        if (!cancelled) setOrganizations(list)
+      } catch (e) {
+        if (!cancelled) {
+          toast.error(e instanceof Error ? e.message : 'Failed to load organizations')
+          setOrganizations([])
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [router])
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted">
@@ -80,7 +94,14 @@ export default function OrganizationsPage() {
               </div>
               <span className="text-xl font-bold text-foreground">LineSeva</span>
             </Link>
-            <Button variant="outline" className="border-border text-foreground hover:bg-muted">
+            <Button
+              variant="outline"
+              className="border-border text-foreground hover:bg-muted"
+              onClick={() => {
+                clearSession()
+                router.push('/login')
+              }}
+            >
               Logout
             </Button>
           </div>
@@ -99,83 +120,85 @@ export default function OrganizationsPage() {
           </div>
 
           {/* Organizations Grid */}
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-2">
-            {organizations.map((org) => {
-              const isSelected = selectedOrg === org.id
+          {loading ? (
+            <p className="text-center text-muted-foreground">Loading organizations…</p>
+          ) : organizations.length === 0 ? (
+            <p className="text-center text-muted-foreground">
+              No organizations yet. Create one to get started.
+            </p>
+          ) : (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-2">
+              {organizations.map((org) => {
+                const isSelected = selectedOrg === org.id
 
-              return (
-                <div
-                  key={org.id}
-                  onClick={() => setSelectedOrg(org.id)}
-                  className="cursor-pointer group"
-                >
-                  <Card
-                    className={`border-border bg-card p-8 transition-all duration-300 ${
-                      isSelected
-                        ? 'ring-2 ring-primary shadow-lg scale-105'
-                        : 'hover:shadow-lg hover:scale-102'
-                    }`}
+                return (
+                  <div
+                    key={org.id}
+                    onClick={() => setSelectedOrg(org.id)}
+                    className="cursor-pointer group"
                   >
-                    {/* Header */}
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="text-5xl">{typeIcons[org.type]}</div>
-                      <Badge
-                        className={`${
-                          org.status === 'active'
-                            ? 'bg-green-100 text-green-800'
-                            : 'bg-yellow-100 text-yellow-800'
-                        }`}
-                      >
-                        {org.status === 'active' ? 'Active' : 'Busy'}
-                      </Badge>
-                    </div>
+                    <Card
+                      className={`border-border bg-card p-8 transition-all duration-300 ${
+                        isSelected
+                          ? 'ring-2 ring-primary shadow-lg scale-105'
+                          : 'hover:shadow-lg hover:scale-102'
+                      }`}
+                    >
+                      {/* Header */}
+                      <div className="flex items-start justify-between mb-4">
+                        <div className="text-5xl">{typeIcon(org.type)}</div>
+                        <Badge className="bg-green-100 text-green-800">Active</Badge>
+                      </div>
 
-                    {/* Organization Info */}
-                    <h3 className="text-2xl font-bold text-foreground mb-2">{org.name}</h3>
-                    <p className="text-sm text-muted-foreground mb-6">
-                      {typeLabels[org.type]} · Since 2024
-                    </p>
+                      {/* Organization Info */}
+                      <h3 className="text-2xl font-bold text-foreground mb-2">{org.name}</h3>
+                      <p className="text-sm text-muted-foreground mb-6">
+                        {typeLabel(org.type)} · {sinceLabel(org.createdAt)}
+                      </p>
 
-                    {/* Stats */}
-                    <div className="grid grid-cols-2 gap-4 py-6 border-y border-border">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                          <Zap className="h-5 w-5 text-primary" />
+                      {/* Stats */}
+                      <div className="grid grid-cols-2 gap-4 py-6 border-y border-border">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+                            <Zap className="h-5 w-5 text-primary" />
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground">Avg. service</p>
+                            <p className="text-lg font-bold text-foreground">
+                              {org.avgServiceMinutes} min
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-xs text-muted-foreground">Queues</p>
-                          <p className="text-lg font-bold text-foreground">{org.queues}</p>
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10">
+                            <Clock className="h-5 w-5 text-accent" />
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground">Queue lanes</p>
+                            <p className="text-lg font-bold text-foreground">2</p>
+                          </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10">
-                          <Users className="h-5 w-5 text-accent" />
-                        </div>
-                        <div>
-                          <p className="text-xs text-muted-foreground">Users</p>
-                          <p className="text-lg font-bold text-foreground">{org.users}</p>
-                        </div>
-                      </div>
-                    </div>
 
-                    {/* Action */}
-                    <Link href={`/dashboard?org=${org.id}`}>
-                      <Button
-                        className={`w-full mt-6 ${
-                          isSelected
-                            ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                            : 'bg-muted text-foreground hover:bg-muted/80'
-                        }`}
-                        size="lg"
-                      >
-                        {isSelected ? 'Access Dashboard' : 'Select Organization'}
-                      </Button>
-                    </Link>
-                  </Card>
-                </div>
-              )
-            })}
-          </div>
+                      {/* Action */}
+                      <Link href={`/dashboard?org=${encodeURIComponent(org.id)}`}>
+                        <Button
+                          className={`w-full mt-6 ${
+                            isSelected
+                              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                              : 'bg-muted text-foreground hover:bg-muted/80'
+                          }`}
+                          size="lg"
+                        >
+                          {isSelected ? 'Access Dashboard' : 'Select Organization'}
+                        </Button>
+                      </Link>
+                    </Card>
+                  </div>
+                )
+              })}
+            </div>
+          )}
 
           {/* Add New Organization */}
           <div className="mt-12 text-center">
@@ -184,8 +207,12 @@ export default function OrganizationsPage() {
               size="lg"
               variant="outline"
               className="border-border hover:bg-muted text-foreground"
+              asChild
             >
-              Create New Organization
+              <Link href="/register/admin">
+                <Building2 className="mr-2 h-4 w-4" />
+                Create New Organization
+              </Link>
             </Button>
           </div>
         </div>

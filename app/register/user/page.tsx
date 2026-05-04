@@ -10,13 +10,6 @@ import { Label } from '@/components/ui/label'
 import { BarChart3, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { setAuthToken, setUserEmail, setUserId } from '@/lib/auth-client'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { api } from '@/lib/api-client'
 
 export default function UserRegisterPage() {
@@ -28,15 +21,10 @@ export default function UserRegisterPage() {
     phone: '',
     password: '',
     confirmPassword: '',
-    organization: '',
   })
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
-    setFormData((prev) => ({ ...prev, [name]: value }))
-  }
-
-  const handleSelectChange = (name: string, value: string) => {
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
@@ -98,7 +86,7 @@ export default function UserRegisterPage() {
             </div>
             <h1 className="text-2xl font-bold text-foreground">Customer Registration</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              Join the queue and get real-time updates
+              Join the queue and get real-time updates. You&apos;ll choose a service location after you sign in.
             </p>
           </div>
 
@@ -150,24 +138,6 @@ export default function UserRegisterPage() {
                 className="border-border bg-background text-foreground placeholder:text-muted-foreground focus:ring-primary"
                 required
               />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="organization" className="text-foreground font-medium">
-                Service Location
-              </Label>
-              <Select value={formData.organization} onValueChange={(value) => handleSelectChange('organization', value)}>
-                <SelectTrigger className="border-border bg-background text-foreground">
-                  <SelectValue placeholder="Select your service location" />
-                </SelectTrigger>
-                <SelectContent className="border-border bg-card">
-                  <SelectItem value="downtown">Downtown Branch</SelectItem>
-                  <SelectItem value="mall">Shopping Mall</SelectItem>
-                  <SelectItem value="airport">Airport Terminal</SelectItem>
-                  <SelectItem value="hospital">Hospital</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
             </div>
 
             <div className="space-y-2">

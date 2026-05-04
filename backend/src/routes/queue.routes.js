@@ -4,6 +4,7 @@ import {
   history,
   joinQueue,
   markCompleted,
+  queueAnalytics,
   queueStatus,
   serveNext,
   tokenDetails,
@@ -17,6 +18,7 @@ const router = Router();
 router.post("/:orgId/queue/join", requireAuth, joinQueue);
 router.post("/:orgId/queue/serve-next", requireAuth, requireRole("ADMIN"), serveNext);
 router.get("/:orgId/queue/status", requireAuth, queueStatus);
+router.get("/:orgId/queue/analytics", requireAuth, requireRole("ADMIN"), queueAnalytics);
 router.patch("/:orgId/tokens/:tokenId/complete", requireAuth, requireRole("ADMIN"), markCompleted);
 router.get("/:orgId/tokens/:tokenId", requireAuth, tokenDetails);
 router.get("/:orgId/tokens/:tokenId/position", requireAuth, tokenPosition);

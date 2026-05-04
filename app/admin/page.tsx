@@ -70,6 +70,12 @@ export default function AdminDashboard() {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [deleteTokenId, setDeleteTokenId] = useState<string | null>(null)
   const [orgId, setOrgId] = useState<string | null>(null)
+  const [analytics, setAnalytics] = useState({
+    totalTokensServed: 0,
+    averageServiceTimeMinutes: 0,
+    averageWaitingTimeMinutes: 0,
+    currentQueueLength: 0,
+  })
 
   useEffect(() => {
     const role = getUserRole()
@@ -98,6 +104,23 @@ export default function AdminDashboard() {
       }
     }
     loadTokens()
+  }, [orgId])
+
+  useEffect(() => {
+    if (!orgId) return
+
+    const loadAnalytics = async () => {
+      try {
+        const data = await api.queueAnalytics(orgId)
+        setAnalytics(data)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Failed to load analytics')
+      }
+    }
+
+    loadAnalytics()
+    const poller = setInterval(loadAnalytics, 10000)
+    return () => clearInterval(poller)
   }, [orgId])
 
   const getStatusColor = (status: Token['status']) => {
@@ -213,13 +236,13 @@ export default function AdminDashboard() {
         {/* Main Content */}
         <div className="overflow-auto h-[calc(100vh-73px)]">
           <div className="max-w-7xl mx-auto p-8 space-y-8">
-            {/* Overview Cards */}
+            {/* Analytics Overview */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Card className="border-border bg-card p-6">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm text-muted-foreground">Total Tokens</p>
-                    <p className="text-3xl font-bold text-foreground mt-2">{stats.total}</p>
+                    <p className="text-sm text-muted-foreground">Total Tokens Served</p>
+                    <p className="text-3xl font-bold text-foreground mt-2">{analytics.totalTokensServed}</p>
                   </div>
                   <Users className="h-5 w-5 text-primary" />
                 </div>
@@ -228,8 +251,8 @@ export default function AdminDashboard() {
               <Card className="border-border bg-card p-6">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm text-muted-foreground">Currently Serving</p>
-                    <p className="text-3xl font-bold text-foreground mt-2">{stats.serving}</p>
+                    <p className="text-sm text-muted-foreground">Average Service Time</p>
+                    <p className="text-3xl font-bold text-foreground mt-2">{analytics.averageServiceTimeMinutes} min</p>
                   </div>
                   <Check className="h-5 w-5 text-blue-500" />
                 </div>
@@ -238,8 +261,8 @@ export default function AdminDashboard() {
               <Card className="border-border bg-card p-6">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm text-muted-foreground">Waiting</p>
-                    <p className="text-3xl font-bold text-foreground mt-2">{stats.waiting}</p>
+                    <p className="text-sm text-muted-foreground">Average Waiting Time</p>
+                    <p className="text-3xl font-bold text-foreground mt-2">{analytics.averageWaitingTimeMinutes} min</p>
                   </div>
                   <Clock className="h-5 w-5 text-yellow-500" />
                 </div>
@@ -248,8 +271,8 @@ export default function AdminDashboard() {
               <Card className="border-border bg-card p-6">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm text-muted-foreground">Avg. Wait Time</p>
-                    <p className="text-3xl font-bold text-foreground mt-2">12 min</p>
+                    <p className="text-sm text-muted-foreground">Current Queue Length</p>
+                    <p className="text-3xl font-bold text-foreground mt-2">{analytics.currentQueueLength}</p>
                   </div>
                   <Phone className="h-5 w-5 text-green-500" />
                 </div>
