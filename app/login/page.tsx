@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { BarChart3, Eye, EyeOff } from 'lucide-react'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getUserRole, setUserEmail, setUserRole, type UserRole } from '@/lib/auth-client'
-import { setAuthToken, setOrgId, setUserId } from '@/lib/auth-client'
+import { clearEphemeralQueueClientState, setAuthToken, setOrgId, setUserId } from '@/lib/auth-client'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { api } from '@/lib/api-client'
 
@@ -40,6 +40,7 @@ export default function LoginPage() {
     try {
       const email = formData.email.trim().toLowerCase()
       const response = await api.login({ email, password: formData.password })
+      clearEphemeralQueueClientState()
       const mappedRole: UserRole = response.user.role === 'ADMIN' ? 'admin' : 'customer'
       if (mappedRole !== role) {
         setError(`This account is ${mappedRole}. Please switch tab.`)

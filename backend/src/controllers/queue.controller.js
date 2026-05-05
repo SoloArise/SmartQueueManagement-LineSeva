@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  adminPurgeStaleTokens,
+  cancelToken,
   completeToken,
   dequeueNext,
   enqueueToken,
@@ -13,11 +15,17 @@ import {
 } from "../services/queue.service.js";
 
 const joinSchema = z.object({
-  customerName: z.string().min(2),
-  issue: z.string().min(2),
-  queueType: z.enum(["NORMAL", "PRIORITY"]).optional(),
-  priority: z.enum(["normal", "urgent"]).default("normal"),
+  customerName: z.string().min(2).max(200),
+  issue: z.string().min(2).max(2000),
+  queueType: z.enum(["NORMAL", "PRIORITY", "EMERGENCY"]).optional(),
+  priority: z.enum(["normal", "urgent", "emergency"]).default("normal"),
   priorityScore: z.number().int().min(0).max(100).default(0),
+  doctorId: z.string().min(1).optional(),
+  serviceType: z.string().min(2).max(64).optional(),
+});
+
+const serveNextSchema = z.object({
+  counterId: z.string().max(64).optional(),
 });
 
 export async function joinQueue(req, res, next) {
@@ -36,9 +44,17 @@ export async function joinQueue(req, res, next) {
 
 export async function serveNext(req, res, next) {
   try {
-    const token = await dequeueNext({ orgId: req.params.orgId, user: req.user });
+    const body = serveNextSchema.parse(req.body ?? {});
+    const token = await dequeueNext({
+      orgId: req.params.orgId,
+      user: req.user,
+      counterId: body.counterId,
+    });
     if (!token) {
-      return res.status(200).json({ message: "Queue is empty" });
+      return res.status(200).json({
+        message: "Queue is empty",
+        notification: "No waiting tokens — counters can stand by for the next arrival.",
+      });
     }
     return res.json(token);
   } catch (error) {
@@ -46,9 +62,31 @@ export async function serveNext(req, res, next) {
   }
 }
 
+export async function purgeStale(req, res, next) {
+  try {
+    const result = await adminPurgeStaleTokens({ orgId: req.params.orgId, user: req.user });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function markCompleted(req, res, next) {
   try {
     const token = await completeToken({
+      orgId: req.params.orgId,
+      tokenId: req.params.tokenId,
+      user: req.user,
+    });
+    res.json(token);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function cancelCustomerToken(req, res, next) {
+  try {
+    const token = await cancelToken({
       orgId: req.params.orgId,
       tokenId: req.params.tokenId,
       user: req.user,

@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { BarChart3, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { setAuthToken, setUserEmail, setUserId } from '@/lib/auth-client'
+import { clearEphemeralQueueClientState, setAuthToken, setUserEmail, setUserId } from '@/lib/auth-client'
 import { api } from '@/lib/api-client'
 
 export default function UserRegisterPage() {
@@ -44,6 +44,7 @@ export default function UserRegisterPage() {
         password: formData.password,
         role: 'USER',
       })
+      clearEphemeralQueueClientState()
       setUserEmail(response.user.email)
       setUserId(response.user.id)
       setAuthToken(response.token)

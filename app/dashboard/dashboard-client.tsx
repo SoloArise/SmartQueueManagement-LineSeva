@@ -23,7 +23,7 @@ import { ProfileMenu } from '@/components/profile-menu'
 import { toast } from 'sonner'
 import { AlertCircle, Clock, Users, BadgeCheck, Building2, MapPin, BellRing } from 'lucide-react'
 import { getOrgId, getUserRole, setOrgId, getUserEmail, getAuthToken, clearOrgId } from '@/lib/auth-client'
-import { api } from '@/lib/api-client'
+import { api, type DoctorDto } from '@/lib/api-client'
 
 type QueueLaneId = 'general' | 'priority'
 
@@ -71,7 +71,7 @@ const queueCards: {
   {
     id: 'priority',
     name: 'Priority Service',
-    description: 'Higher urgency — max-heap order + fair merge with general queue',
+    description: 'Urgent / priority tier — served after emergency, before general queue',
     icon: '⚡',
     color: 'from-yellow-500 to-orange-600',
     highlight: true,
@@ -100,6 +100,10 @@ export default function CustomerDashboardContent() {
     priority: 'normal' as 'normal' | 'urgent',
     emergency: false,
   })
+  const [bankServiceType, setBankServiceType] = useState<'deposit' | 'withdrawal' | 'account_opening' | ''>('')
+  const [doctorId, setDoctorId] = useState('')
+  const [doctors, setDoctors] = useState<DoctorDto[]>([])
+  const [doctorsLoading, setDoctorsLoading] = useState(false)
   const [generatedToken, setGeneratedToken] = useState<{
     tokenId: string
     number: string
@@ -107,7 +111,7 @@ export default function CustomerDashboardContent() {
     position: number
     estimated: string
     ahead: number
-    status: 'WAITING' | 'SERVING' | 'COMPLETED'
+    status: 'WAITING' | 'SERVING' | 'COMPLETED' | 'CANCELLED'
   } | null>(null)
 
   const cachedOrgs = useMemo(() => readOrgsCache(), [])
@@ -125,6 +129,8 @@ export default function CustomerDashboardContent() {
   const [yourTurnOpen, setYourTurnOpen] = useState(false)
   const [yourTurnKind, setYourTurnKind] = useState<'serving' | 'next'>('next')
   const announcedRef = useRef({ serving: false, next: false })
+  const joinGuardRef = useRef(false)
+  const [joinSubmitting, setJoinSubmitting] = useState(false)
 
   const userEmail = useMemo(() => getUserEmail() ?? undefined, [])
 
@@ -132,6 +138,15 @@ export default function CustomerDashboardContent() {
     if (!orgId) return null
     return organizations.find((o) => o.id === orgId)?.name ?? null
   }, [orgId, organizations])
+
+  const selectedOrg = useMemo(() => {
+    if (!orgId) return null
+    return organizations.find((o) => o.id === orgId) ?? null
+  }, [orgId, organizations])
+
+  const orgKind = (selectedOrg?.type || '').toLowerCase()
+  const isBankOrg = orgKind === 'bank'
+  const isHealthcareOrg = orgKind === 'healthcare'
 
   useEffect(() => {
     const role = getUserRole()
@@ -165,6 +180,29 @@ export default function CustomerDashboardContent() {
   }, [router, cachedOrgs?.length])
 
   useEffect(() => {
+    if (!orgId || !isHealthcareOrg) {
+      setDoctors([])
+      setDoctorId('')
+      return
+    }
+    let cancelled = false
+    setDoctorsLoading(true)
+    ;(async () => {
+      try {
+        const res = await api.listDoctors(orgId)
+        if (!cancelled) setDoctors(res.doctors ?? [])
+      } catch {
+        if (!cancelled) setDoctors([])
+      } finally {
+        if (!cancelled) setDoctorsLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [orgId, isHealthcareOrg])
+
+  useEffect(() => {
     if (orgsLoading) return
     const queryOrg = searchParams.get('org')
     const storedOrg = getOrgId()
@@ -189,6 +227,8 @@ export default function CustomerDashboardContent() {
     setCurrentOrgId(id)
     setSelectedQueue(null)
     setGeneratedToken(null)
+    setBankServiceType('')
+    setDoctorId('')
     setTokenForm({ name: '', phone: '', issue: '', priority: 'normal', emergency: false })
     router.replace(`/dashboard?org=${encodeURIComponent(id)}`, { scroll: false })
     toast.success('Location selected', { description: 'You can join a queue below.' })
@@ -202,20 +242,41 @@ export default function CustomerDashboardContent() {
   const handleGenerateToken = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedQueue || !tokenForm.name || !tokenForm.phone || !tokenForm.issue || !orgId) return
+    if (joinGuardRef.current || joinSubmitting) return
 
-    const priorityLane = selectedQueue === 'priority'
-    const priority =
-      tokenForm.priority === 'urgent' || tokenForm.emergency || priorityLane ? 'urgent' : 'normal'
-    const queueType = priority === 'urgent' ? 'PRIORITY' : 'NORMAL'
-    let priorityScore = 0
-    if (priority === 'urgent') {
-      if (tokenForm.emergency) priorityScore = 90
-      else if (priorityLane && tokenForm.priority === 'urgent') priorityScore = 75
-      else if (priorityLane) priorityScore = 60
-      else if (tokenForm.priority === 'urgent') priorityScore = 50
-      else priorityScore = 40
+    if (isBankOrg && !bankServiceType) {
+      toast.error('Please choose a banking service type.')
+      return
+    }
+    if (isHealthcareOrg && !tokenForm.emergency && !doctorId) {
+      toast.error('Please select a doctor for this visit.')
+      return
     }
 
+    const priorityLane = selectedQueue === 'priority'
+
+    let priority: 'normal' | 'urgent' | 'emergency' = 'normal'
+    let queueType: 'NORMAL' | 'PRIORITY' | 'EMERGENCY' = 'NORMAL'
+    let priorityScore = 0
+
+    if (tokenForm.emergency) {
+      priority = 'emergency'
+      queueType = 'EMERGENCY'
+      priorityScore = 100
+    } else {
+      priority =
+        tokenForm.priority === 'urgent' || priorityLane ? 'urgent' : 'normal'
+      queueType = priority === 'urgent' ? 'PRIORITY' : 'NORMAL'
+      if (priority === 'urgent') {
+        if (priorityLane && tokenForm.priority === 'urgent') priorityScore = 75
+        else if (priorityLane) priorityScore = 60
+        else if (tokenForm.priority === 'urgent') priorityScore = 50
+        else priorityScore = 40
+      }
+    }
+
+    joinGuardRef.current = true
+    setJoinSubmitting(true)
     try {
       const token = await api.joinQueue(orgId, {
         customerName: tokenForm.name,
@@ -223,6 +284,8 @@ export default function CustomerDashboardContent() {
         queueType,
         priority,
         priorityScore,
+        ...(isHealthcareOrg && doctorId ? { doctorId } : {}),
+        ...(isBankOrg && bankServiceType ? { serviceType: bankServiceType } : {}),
       })
       const [pos, wait, details] = await Promise.all([
         api.tokenPosition(orgId, token.id),
@@ -232,13 +295,21 @@ export default function CustomerDashboardContent() {
       const position = pos.position ?? 0
       const waitMins = wait.estimatedWaitMinutes ?? token.estimatedWait ?? 0
       const status =
-        details.status === 'SERVING' || details.status === 'COMPLETED'
+        details.status === 'SERVING' ||
+        details.status === 'COMPLETED' ||
+        details.status === 'CANCELLED'
           ? details.status
           : 'WAITING'
+      const queueLabel =
+        queueType === 'EMERGENCY'
+          ? 'Emergency queue'
+          : queueType === 'PRIORITY'
+            ? 'Priority Service'
+            : 'General Service'
       setGeneratedToken({
         tokenId: token.id,
         number: token.tokenNumber,
-        queue: queueType === 'PRIORITY' ? 'Priority Service' : 'General Service',
+        queue: queueLabel,
         position,
         estimated: formatEtaMinutes(waitMins),
         ahead: Math.max(position - 1, 0),
@@ -246,9 +317,23 @@ export default function CustomerDashboardContent() {
       })
       window.localStorage.setItem('sq.lastTokenId', token.id)
       announcedRef.current = { serving: false, next: false }
-      toast.success('Token generated', { description: 'Your place reflects the live priority queue order.' })
+      const dup =
+        token.notification?.toLowerCase().includes('already') ||
+        token.notification?.toLowerCase().includes('duplicate')
+      if (dup) {
+        toast.message('Active token', {
+          description: token.notification || 'You already have a waiting token for this location.',
+        })
+      } else {
+        toast.success('Token generated', {
+          description: token.notification || 'Your place reflects the live multi-tier queue.',
+        })
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to generate token')
+    } finally {
+      joinGuardRef.current = false
+      setJoinSubmitting(false)
     }
   }
 
@@ -290,7 +375,7 @@ export default function CustomerDashboardContent() {
           api.tokenWaitTime(orgId, generatedToken.tokenId),
         ])
 
-        const rawStatus = details.status as 'WAITING' | 'SERVING' | 'COMPLETED'
+        const rawStatus = details.status as 'WAITING' | 'SERVING' | 'COMPLETED' | 'CANCELLED'
         const pos = position.position ?? 0
         const waitMins = wait.estimatedWaitMinutes ?? details.estimatedWait ?? 0
 
@@ -461,6 +546,96 @@ export default function CustomerDashboardContent() {
 
               {orgId && (
                 <>
+                  {isHealthcareOrg && (
+                    <Card className="border-border bg-card overflow-hidden">
+                      <div className="border-b border-border bg-muted/40 px-6 py-4">
+                        <h2 className="text-lg font-semibold text-foreground">Clinicians at this location</h2>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          Choose a doctor when you join <span className="font-medium text-foreground">general</span>{' '}
+                          or <span className="font-medium text-foreground">priority</span>. Emergency visits skip
+                          doctor selection — staff assign the next available doctor (priority queue still applies).
+                        </p>
+                      </div>
+                      <div className="p-6">
+                        {doctorsLoading ? (
+                          <p className="text-sm text-muted-foreground">Loading doctors…</p>
+                        ) : doctors.length === 0 ? (
+                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">
+                            No doctors listed yet. Ask your clinic admin to add doctors in MongoDB (or use admin API).
+                            You can still join as <strong>Emergency</strong> without picking a doctor.
+                          </div>
+                        ) : (
+                          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {doctors.map((d) => {
+                              const blocked = d.fullyBooked || d.isAvailable === false
+                              return (
+                                <li
+                                  key={d.id}
+                                  className={`rounded-lg border p-4 text-left transition-colors ${
+                                    blocked
+                                      ? 'border-destructive/50 bg-destructive/5 opacity-90'
+                                      : 'border-border bg-background hover:border-primary/30'
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <p className="font-medium text-foreground">{d.name}</p>
+                                      <p className="text-xs text-muted-foreground mt-0.5">{d.specialization}</p>
+                                    </div>
+                                    {blocked ? (
+                                      <Badge variant="destructive" className="shrink-0 text-[10px] uppercase">
+                                        Not available
+                                      </Badge>
+                                    ) : (
+                                      <Badge variant="secondary" className="shrink-0 text-[10px]">
+                                        Open
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="mt-3 text-xs text-muted-foreground">
+                                    Daily slots:{' '}
+                                    <span className="font-mono text-foreground">
+                                      {d.currentAppointments ?? 0}/{d.maxAppointmentsPerDay ?? '—'}
+                                    </span>
+                                    {!blocked && typeof d.slotsRemaining === 'number' && (
+                                      <span className="text-emerald-700 dark:text-emerald-400">
+                                        {' '}
+                                        · {d.slotsRemaining} left today
+                                      </span>
+                                    )}
+                                  </p>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    </Card>
+                  )}
+
+                  {isBankOrg && (
+                    <Card className="border-border bg-card p-6">
+                      <h2 className="text-lg font-semibold text-foreground mb-2">Banking desk types</h2>
+                      <p className="text-sm text-muted-foreground mb-4">
+                        Pick the service below when you request a token — queue timing uses service-specific averages.
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="rounded-lg border border-border bg-muted/30 p-4">
+                          <p className="font-medium text-foreground">Deposit</p>
+                          <p className="text-xs text-muted-foreground mt-1">Typical ~8 min · cash &amp; cheque handling</p>
+                        </div>
+                        <div className="rounded-lg border border-border bg-muted/30 p-4">
+                          <p className="font-medium text-foreground">Withdrawal</p>
+                          <p className="text-xs text-muted-foreground mt-1">Typical ~6 min · verification</p>
+                        </div>
+                        <div className="rounded-lg border border-border bg-muted/30 p-4">
+                          <p className="font-medium text-foreground">Account opening</p>
+                          <p className="text-xs text-muted-foreground mt-1">Typical ~25 min · KYC &amp; paperwork</p>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
+
                   <div>
                     <h2 className="text-xl font-semibold text-foreground mb-4">Select your queue</h2>
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -534,6 +709,58 @@ export default function CustomerDashboardContent() {
                           </div>
                         </div>
 
+                        {isBankOrg && (
+                          <div className="space-y-2">
+                            <Label htmlFor="bankService" className="text-foreground font-medium">
+                              Banking service
+                            </Label>
+                            <select
+                              id="bankService"
+                              value={bankServiceType}
+                              onChange={(e) =>
+                                setBankServiceType(e.target.value as '' | 'deposit' | 'withdrawal' | 'account_opening')
+                              }
+                              className="w-full rounded-lg border border-border bg-background p-3 text-foreground focus:ring-2 focus:ring-primary"
+                              required
+                            >
+                              <option value="">Select service…</option>
+                              <option value="deposit">Deposit</option>
+                              <option value="withdrawal">Withdrawal</option>
+                              <option value="account_opening">Account opening</option>
+                            </select>
+                          </div>
+                        )}
+
+                        {isHealthcareOrg && (
+                          <div className="space-y-2">
+                            <Label htmlFor="doctor" className="text-foreground font-medium">
+                              Doctor {tokenForm.emergency ? '(optional for emergency)' : '(required)'}
+                            </Label>
+                            <select
+                              id="doctor"
+                              value={doctorId}
+                              onChange={(e) => setDoctorId(e.target.value)}
+                              disabled={doctorsLoading || tokenForm.emergency}
+                              className="w-full rounded-lg border border-border bg-background p-3 text-foreground focus:ring-2 focus:ring-primary disabled:opacity-60"
+                              required={!tokenForm.emergency}
+                            >
+                              <option value="">{doctorsLoading ? 'Loading doctors…' : 'Select doctor…'}</option>
+                              {doctors.map((d) => {
+                                const blocked = d.fullyBooked || d.isAvailable === false
+                                return (
+                                  <option key={d.id} value={d.id} disabled={blocked}>
+                                    {d.name} — {d.specialization}
+                                    {blocked ? ' (fully booked / unavailable)' : ` (${d.slotsRemaining ?? '?'} slots left)`}
+                                  </option>
+                                )
+                              })}
+                            </select>
+                            <p className="text-xs text-muted-foreground">
+                              Emergency cases may skip doctor selection; staff assign the next available clinician.
+                            </p>
+                          </div>
+                        )}
+
                         <div className="space-y-2">
                           <Label htmlFor="issue" className="text-foreground font-medium">
                             Service type / issue
@@ -581,10 +808,11 @@ export default function CustomerDashboardContent() {
 
                         <Button
                           type="submit"
+                          disabled={joinSubmitting}
                           className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
                           size="lg"
                         >
-                          Generate token
+                          {joinSubmitting ? 'Creating token…' : 'Generate token'}
                         </Button>
                       </form>
                     </Card>

@@ -31,6 +31,18 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}): Promis
   return data as T
 }
 
+export type DoctorDto = {
+  id: string
+  orgId?: string
+  name: string
+  specialization: string
+  maxAppointmentsPerDay?: number
+  currentAppointments?: number
+  isAvailable?: boolean
+  slotsRemaining?: number
+  fullyBooked?: boolean
+}
+
 export const api = {
   register(payload: {
     name: string
@@ -57,8 +69,28 @@ export const api = {
       auth: true,
     })
   },
-  createOrganization(payload: { name: string; type: string; avgServiceMinutes: number }) {
+  createOrganization(payload: {
+    name: string
+    type: string
+    avgServiceMinutes: number
+    bankServiceMinutes?: Record<string, number>
+  }) {
     return apiRequest<{ id: string; name: string; type: string }>('/api/orgs', {
+      method: 'POST',
+      body: payload,
+      auth: true,
+    })
+  },
+  listDoctors(orgId: string) {
+    return apiRequest<{ doctors: DoctorDto[]; notification?: string }>(`/api/orgs/${orgId}/doctors`, {
+      auth: true,
+    })
+  },
+  createDoctor(
+    orgId: string,
+    payload: { name: string; specialization: string; maxAppointmentsPerDay: number },
+  ) {
+    return apiRequest<DoctorDto>(`/api/orgs/${orgId}/doctors`, {
       method: 'POST',
       body: payload,
       auth: true,
@@ -69,9 +101,11 @@ export const api = {
     payload: {
       customerName: string
       issue: string
-      queueType?: 'NORMAL' | 'PRIORITY'
-      priority?: 'normal' | 'urgent'
+      queueType?: 'NORMAL' | 'PRIORITY' | 'EMERGENCY'
+      priority?: 'normal' | 'urgent' | 'emergency'
       priorityScore?: number
+      doctorId?: string
+      serviceType?: string
     },
   ) {
     return apiRequest<{
@@ -79,27 +113,51 @@ export const api = {
       tokenNumber: string
       status: string
       estimatedWait: number
-      priority?: 'normal' | 'urgent'
+      waitTime?: number
+      priority?: string
+      priorityTier?: string
+      queueType?: string
+      notification?: string
+      doctorId?: string | null
+      serviceType?: string | null
     }>(`/api/orgs/${orgId}/queue/join`, { method: 'POST', body: payload, auth: true })
   },
-  serveNext(orgId: string) {
-    return apiRequest<{ id: string; tokenNumber: string; status: string } | { message: string }>(
-      `/api/orgs/${orgId}/queue/serve-next`,
-      { method: 'POST', auth: true },
-    )
+  serveNext(orgId: string, payload?: { counterId?: string }) {
+    return apiRequest<
+      | {
+          id: string
+          tokenNumber: string
+          status: string
+          counterId?: string | null
+        }
+      | { message: string; notification?: string }
+    >(`/api/orgs/${orgId}/queue/serve-next`, {
+      method: 'POST',
+      body: payload ?? {},
+      auth: true,
+    })
+  },
+  purgeStaleQueue(orgId: string) {
+    return apiRequest<{ ok: boolean }>(`/api/orgs/${orgId}/queue/purge-stale`, {
+      method: 'POST',
+      auth: true,
+    })
   },
   queueStatus(orgId: string) {
     return apiRequest<{
       normalCount: number
       priorityCount: number
+      emergencyCount?: number
+      queueLength?: number
       avgServiceMinutes: number
       totalServiceTime: number
       totalCompletedTokens: number
       totalEstimatedWaitMinutes: number
-      /** ETA if joining the normal (FIFO) lane now — uses same simulation as the live priority heap + fair interleaving. */
       etaJoinNormalMinutes: number
-      /** ETA if joining priority lane with a typical priority score (see backend). */
       etaJoinPriorityMinutes: number
+      etaJoinEmergencyMinutes?: number
+      notification?: string
+      orgType?: string
     }>(`/api/orgs/${orgId}/queue/status`, { auth: true })
   },
   queueAnalytics(orgId: string) {
@@ -108,6 +166,9 @@ export const api = {
       averageServiceTimeMinutes: number
       averageWaitingTimeMinutes: number
       currentQueueLength: number
+      doctorWise?: Array<{ doctorId: string; tokensServed: number; avgServiceMinutes: number }>
+      serviceWise?: Array<{ serviceType: string; tokensServed: number; avgServiceMinutes: number }>
+      notification?: string
     }>(`/api/orgs/${orgId}/queue/analytics`, { auth: true })
   },
   tokenDetails(orgId: string, tokenId: string) {
@@ -115,25 +176,40 @@ export const api = {
       id: string
       tokenNumber: string
       customerName: string
-      queueType: 'NORMAL' | 'PRIORITY'
-      priority?: 'normal' | 'urgent'
-      status: 'WAITING' | 'SERVING' | 'COMPLETED'
+      queueType: 'NORMAL' | 'PRIORITY' | 'EMERGENCY'
+      priority?: 'normal' | 'urgent' | 'emergency'
+      status: 'WAITING' | 'SERVING' | 'COMPLETED' | 'CANCELLED'
       estimatedWait: number
+      queuePosition?: number
+      notification?: string
     }>(`/api/orgs/${orgId}/tokens/${tokenId}`, { auth: true })
   },
   tokenPosition(orgId: string, tokenId: string) {
-    return apiRequest<{ position: number }>(`/api/orgs/${orgId}/tokens/${tokenId}/position`, { auth: true })
+    return apiRequest<{ position: number; queueLength?: number; message?: string }>(
+      `/api/orgs/${orgId}/tokens/${tokenId}/position`,
+      { auth: true },
+    )
   },
   tokenWaitTime(orgId: string, tokenId: string) {
     return apiRequest<{
       estimatedWaitMinutes: number
+      wait_time?: number
       avgServiceMinutes: number
       totalServiceTime: number
       totalCompletedTokens: number
       status?: 'WAITING' | 'SERVING' | 'COMPLETED'
+      queueLength?: number
+      position?: number
+      notification?: string
     }>(`/api/orgs/${orgId}/tokens/${tokenId}/wait-time`, {
       auth: true,
     })
+  },
+  cancelToken(orgId: string, tokenId: string) {
+    return apiRequest<{ id: string; status: string; notification?: string }>(
+      `/api/orgs/${orgId}/tokens/${tokenId}/cancel`,
+      { method: 'PATCH', auth: true },
+    )
   },
   completeToken(orgId: string, tokenId: string) {
     return apiRequest<{ id: string; status: string }>(`/api/orgs/${orgId}/tokens/${tokenId}/complete`, {
@@ -152,9 +228,9 @@ export const api = {
         id: string
         tokenNumber: string
         customerName: string
-        queueType: 'NORMAL' | 'PRIORITY'
-        priority?: 'normal' | 'urgent'
-        status: 'WAITING' | 'SERVING' | 'COMPLETED'
+        queueType: 'NORMAL' | 'PRIORITY' | 'EMERGENCY'
+        priority?: string
+        status: 'WAITING' | 'SERVING' | 'COMPLETED' | 'CANCELLED'
         estimatedWait: number
       }>
     >(`/api/orgs/${orgId}/tokens`, { auth: true })

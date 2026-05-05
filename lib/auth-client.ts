@@ -60,11 +60,25 @@ export function clearUserEmail() {
 }
 
 export function clearSession() {
+  clearEphemeralQueueClientState()
   clearUserRole()
   clearUserEmail()
   clearAuthToken()
   clearUserId()
   clearOrgId()
+}
+
+const ORGS_CACHE_KEY = 'sq.orgs-cache-v1'
+
+/** Drop cached queue/org UI state so a new login never inherits another session's tokens. */
+export function clearEphemeralQueueClientState() {
+  try {
+    window.localStorage.removeItem('sq.lastTokenId')
+    window.sessionStorage.removeItem(ORGS_CACHE_KEY)
+    window.localStorage.removeItem(ORG_ID_KEY)
+  } catch {
+    // ignore
+  }
 }
 
 export function getAuthToken(): string | null {

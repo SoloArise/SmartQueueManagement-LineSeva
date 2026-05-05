@@ -49,7 +49,7 @@ interface Token {
   number: string
   name: string
   queue: string
-  status: 'waiting' | 'serving' | 'completed'
+  status: 'waiting' | 'serving' | 'completed' | 'cancelled'
   time: string
 }
 
@@ -70,6 +70,7 @@ export default function AdminDashboard() {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [deleteTokenId, setDeleteTokenId] = useState<string | null>(null)
   const [orgId, setOrgId] = useState<string | null>(null)
+  const [counterId, setCounterId] = useState('')
   const [analytics, setAnalytics] = useState({
     totalTokensServed: 0,
     averageServiceTimeMinutes: 0,
@@ -94,8 +95,20 @@ export default function AdminDashboard() {
             id: item.id,
             number: item.tokenNumber,
             name: item.customerName,
-            queue: item.queueType === 'PRIORITY' ? 'Priority' : 'General',
-            status: item.status === 'SERVING' ? 'serving' : item.status === 'COMPLETED' ? 'completed' : 'waiting',
+            queue:
+              item.queueType === 'EMERGENCY'
+                ? 'Emergency'
+                : item.queueType === 'PRIORITY'
+                  ? 'Priority'
+                  : 'General',
+            status:
+              item.status === 'SERVING'
+                ? 'serving'
+                : item.status === 'COMPLETED'
+                  ? 'completed'
+                  : item.status === 'CANCELLED'
+                    ? 'cancelled'
+                    : 'waiting',
             time: `${item.estimatedWait} mins`,
           })),
         )
@@ -131,6 +144,8 @@ export default function AdminDashboard() {
         return 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
       case 'completed':
         return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+      case 'cancelled':
+        return 'bg-muted text-muted-foreground'
       default:
         return 'bg-gray-100 text-gray-800'
     }
@@ -138,7 +153,7 @@ export default function AdminDashboard() {
 
   const handleCallNext = async (_queueId: number) => {
     if (!orgId) return
-    const served = await api.serveNext(orgId)
+    const served = await api.serveNext(orgId, counterId.trim() ? { counterId: counterId.trim() } : {})
     if ('message' in served) {
       toast.message(served.message)
       return
@@ -383,8 +398,28 @@ export default function AdminDashboard() {
                     <TabsTrigger value="waiting">Waiting</TabsTrigger>
                     <TabsTrigger value="serving">Serving</TabsTrigger>
                     <TabsTrigger value="completed">Completed</TabsTrigger>
+                    <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
                   </TabsList>
                 </Tabs>
+              </div>
+            </Card>
+
+            <Card className="border-border bg-card p-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-4 max-w-xl">
+                <div className="flex-1 space-y-2">
+                  <label htmlFor="counter-id" className="text-sm font-medium text-foreground">
+                    Counter ID (multi-counter)
+                  </label>
+                  <Input
+                    id="counter-id"
+                    value={counterId}
+                    onChange={(e) => setCounterId(e.target.value)}
+                    placeholder="e.g. Desk-2"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Stored on the served token so dashboards know which desk is busy.
+                  </p>
+                </div>
               </div>
             </Card>
 

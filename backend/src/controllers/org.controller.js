@@ -4,7 +4,8 @@ import { createOrganization, listOrganizations } from "../services/queue.service
 const createOrgSchema = z.object({
   name: z.string().min(2),
   type: z.string().min(2),
-  avgServiceMinutes: z.number().int().positive().max(60).default(5),
+  avgServiceMinutes: z.number().int().positive().max(120).default(5),
+  bankServiceMinutes: z.record(z.string(), z.number().positive()).optional(),
 });
 
 export async function createOrg(req, res, next) {
